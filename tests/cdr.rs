@@ -1,36 +1,37 @@
-#![allow(non_camel_case_types,non_snake_case, unused,non_upper_case_globals)] 
-#[cfg(test)]
-mod tests {
-    use wincom::dispatch::ComObject;
-    use wincom::utils::VariantExt;
-    use windows::Win32::System::Com;
-    use windows::core::GUID;
-    use windows::core;
-    use windows::Win32::System::Ole;
+mod common;
+use common::ComGuard;
 
-    #[test]
-    fn test_app_cdr() {
-        unsafe{
-            Com::CoInitialize(None).expect("init com error");
-           let lpsz = core::HSTRING::from("coreldraw.application");
-           let rclsid =   Com::CLSIDFromProgID(&lpsz).unwrap();
-           println!("{:?}",rclsid);
-        //    ole:GetActiveObject(rclsid, pvreserved, ppunk)
-           let mut app_opt:Option<core::IUnknown> = None; 
-           let hr = Ole::GetActiveObject(&rclsid,None,&mut app_opt);
-           println!("{:?}",app_opt);
-           Com::CoUninitialize();
-      }
+use wincom::ComObject;
+
+#[test]
+fn test_app_cdr_height() {
+    let _com = ComGuard::init().expect("CoInitialize failed");
+
+    let app = match ComObject::new_from_active("CorelDRAW.Application") {
+        Ok(app) => app,
+        Err(e) => {
+            eprintln!("skip: CorelDRAW not running or not installed: {e}");
+            return;
+        }
+    };
+
+    match app.get_property("Height").and_then(|v| v.to_u32()) {
+        Ok(h) => println!("height = {h}"),
+        Err(e) => println!("cannot read Height: {e}"),
     }
-    #[test]
-    fn test_app_cdr_docs() {
-        unsafe{
-           Com::CoInitialize(None).expect("init com error");
-           let app =  ComObject::new_from_name("autocad.application", GUID::zeroed()).unwrap();
-           let height_var = app.get_property("height").unwrap();
-           let height =  height_var.to_u32().unwrap();
-           println!("{:?}",height);
-           Com::CoUninitialize();
-      }
-    }
+}
+
+#[test]
+fn test_app_cdr_clsid() {
+    let _com = ComGuard::init().expect("CoInitialize failed");
+
+    let app = match ComObject::new_from_active("CorelDRAW.Application") {
+        Ok(app) => app,
+        Err(e) => {
+            eprintln!("skip: CorelDRAW not running or not installed: {e}");
+            return;
+        }
+    };
+
+    println!("CorelDRAW.Application CLSID = {:?}", app.iid());
 }

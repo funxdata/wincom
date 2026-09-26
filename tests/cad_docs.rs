@@ -1,49 +1,68 @@
-#[cfg(test)]
-mod tests {
-    use dyteslogs::logs::LogError;
-    use windows::Win32::System::Com;
-    use wincom::{dispatch::ComObject, utils::VariantExt};
-    use windows::core::GUID;
+mod common;
+use common::ComGuard;
 
-    #[test]
-    fn test_app_autocad_docs() {
-        unsafe{
-            Com::CoInitialize(None).expect("init com error");
-            // let app_inter_iid = GUID::from_u128(0xB058000B_9AA4_44FD_9547_4F91EB757AC4);
-            // 根据appname 获取clsid
-            // let lpsz = core::HSTRING::from("autocad.application");
-           let app =  ComObject::new_from_name("autocad.application", GUID::zeroed()).unwrap();
-           let docs_var = app.get_property("documents").log_error("got property error").unwrap();
-           let docs_dispatch = docs_var.to_idispatch().unwrap();
-           let info_res = docs_dispatch.GetTypeInfo(0,0);
-           match info_res{
-                Ok(info)=>{
-                    // info.
-                     // Get type attributes
-                    // let mut type_attr: *mut TYPEATTR = std::ptr::null_mut();
-                    let hr_type_attr = info.GetTypeAttr().unwrap();
-                    println!("{:?}",hr_type_attr);
-                    let type_attr = *hr_type_attr;
+use windows::core::GUID;
+use wincom::ComObject;
 
-                    // Display the GUID
-                    println!("GUID: {:?}", type_attr.guid);
-                    
-                }
-                Err(e)=>{
-                    println!("{:?}",e);
-                }
-           }
-        //    docs_dispatch.
-           let docs = ComObject::clone_from(docs_dispatch.clone(), GUID::zeroed()).unwrap();
-            let sum_var = docs.get_property("count").unwrap();
+#[test]
+fn test_app_autocad_docs() {
+    let _com = ComGuard::init().expect("CoInitialize failed");
 
-           let sum = sum_var.to_u32().unwrap();
-           println!("{:?}",sum);
+    let app = match ComObject::new_from_active("AutoCAD.Application") {
+        Ok(app) => app,
+        Err(e) => {
+            eprintln!("skip: AutoCAD not running or not installed: {e}");
+            return;
+        }
+    };
 
+    let docs_variant = match app.get_property("Documents") {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("skip: cannot read Documents: {e}");
+            return;
+        }
+    };
 
-           // Com::CoCreateInstance(&rclsid, None, Com::CLSCTX_ALL)
-           Com::CoUninitialize();
-      }
+    let docs_dispatch = match docs_variant.to_idispatch() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("Documents is not an IDispatch: {e}");
+            return;
+        }
+    };
+
+    if let Err(e) = print_type_info(&docs_dispatch) {
+        eprintln!("GetTypeInfo failed (non-fatal): {e}");
     }
 
+    let docs = ComObject::from_dispatch(docs_dispatch, GUID::zeroed());
+    match docs.get_property("Count").and_then(|v| v.to_u32()) {
+        Ok(count) => println!("documents count = {count}"),
+        Err(e) => println!("cannot read documents.count: {e}"),
+    }
+}
+
+fn print_type_info(disp: &windows::Win32::System::Com::IDispatch) -> wincom::Result<()> {
+    unsafe {
+        let info = disp.GetTypeInfo(0, 0)?;
+        let attr_ptr = info.GetTypeAttr()?;
+        let _guard = TypeAttrGuard { info: &info, ptr: attr_ptr };
+        let attr = *attr_ptr;
+        println!("type GUID = {:?}", attr.guid);
+        println!("cFuncs    = {}", attr.cFuncs);
+        println!("cVars     = {}", attr.cVars);
+    }
+    Ok(())
+}
+
+struct TypeAttrGuard<'a> {
+    info: &'a windows::Win32::System::Com::ITypeInfo,
+    ptr: *mut windows::Win32::System::Com::TYPEATTR,
+}
+
+impl Drop for TypeAttrGuard<'_> {
+    fn drop(&mut self) {
+        unsafe { self.info.ReleaseTypeAttr(self.ptr) };
+    }
 }

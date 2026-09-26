@@ -1,27 +1,37 @@
-#[cfg(test)]
-mod tests {
-    use wincom::dispatch::ComObject;
-    use windows::{core::GUID, Win32::System::Com};
+mod common;
+use common::ComGuard;
 
-    #[test]
-    fn test_init() {
-        unsafe{
-            Com::CoInitialize(None).expect("init com error");
-            let app_inter_iid = GUID::from_u128(0xB058000B_9AA4_44FD_9547_4F91EB757AC4);
-            
-            let res_data=  ComObject::new_from_name("coreldraw.application", app_inter_iid);
-            match res_data {
-                Some(_)=>{
-                    // obj.get_property(prop)
-                    // println!("{:?}",obj.);
-                    // println!(".......{:?}",obj.);
-                }
-                None=>{
-                    print!("初始化失败")
-                }
-            }     
-            Com::CoUninitialize();
-      }
-        // println!()
+use windows::core::GUID;
+use windows::Win32::System::Com;
+use wincom::ComObject;
+
+const CDR_CLSID: GUID = GUID::from_u128(0xED740002_0830_48CB_98A7_AA817C56004F);
+const CDR_PROGID: &str = "CorelDRAW.Application";
+
+#[test]
+#[ignore = "starts a new CorelDRAW process; run manually"]
+fn test_new_from_name() {
+    let _com = ComGuard::init().expect("CoInitialize failed");
+    match ComObject::new_from_name(CDR_PROGID, CDR_CLSID) {
+        Ok(app) => println!("created instance: clsid = {:?}", app.iid()),
+        Err(e) => eprintln!("skip: {CDR_PROGID} not installed ({e})"),
     }
+}
+
+#[test]
+fn test_progid_resolves_to_known_clsid() {
+    let _com = ComGuard::init().expect("CoInitialize failed");
+
+    let clsid = match unsafe {
+        Com::CLSIDFromProgID(&windows::core::HSTRING::from(CDR_PROGID))
+    } {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("skip: {CDR_PROGID} not registered ({e})");
+            return;
+        }
+    };
+
+    assert_eq!(clsid, CDR_CLSID, "ProgID does not resolve to expected CLSID");
+    println!("{CDR_PROGID} -> {clsid:?}");
 }
